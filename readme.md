@@ -1,12 +1,8 @@
-# Neva — AI Discord Moderation Bot
+# Neva — AI Discord Text and Voice Moderation Bot
 
 ## Setup
 
-1. Copy `.env.example` to `.env` and fill in your credentials:
-   ```bash
-   cp .env.example .env
-   ```
-   Then edit `.env`:
+1. The`.env` file:
    - `DISCORD_TOKEN` — your bot token from the [Discord Developer Portal](https://discord.com/developers/applications)
    - `GROQ_API_KEY` — your API key from [Groq](https://console.groq.com/keys)
    - `GROQ_MODERATION_MODEL` — (optional) moderation model, defaults to `openai/gpt-oss-120b`
