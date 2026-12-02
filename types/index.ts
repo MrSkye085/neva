@@ -5,10 +5,20 @@ export interface AiDecision {
   action: Action;
   severity: Severity;
   reason: string;
+  response: string;
 }
 
-export type Action = 'warn' | 'mute' | 'kick' | 'ban' | 'none' | 'respond';
+export type PunishmentAction = 'warn' | 'timeout' | 'kick' | 'ban' | 'demote' | 'quarantine';
+export type Action = PunishmentAction | 'mute' | 'none' | 'respond';
 export type Severity = 'low' | 'medium' | 'high' | 'critical';
+export type AutoModRule =
+  | 'banned_words'
+  | 'spam_flood'
+  | 'invite_links'
+  | 'mass_mentions'
+  | 'caps';
+
+export type SeverityPunishments = Record<Severity, PunishmentAction>;
 
 // ─── Moderation Log Row ───────────────────────────────────────────────────────
 export interface ModerationLogEntry {
@@ -34,8 +44,14 @@ export interface UserRow {
 export interface ServerConfigRow {
   server_id: string;
   mute_role_id?: string;
-  warn_channel_id?: string;
+  warn_channel_id?: string | null;
   banned_words?: string;
+  moderator_role_ids?: string;
+  member_role_id?: string | null;
+  quarantine_role_id?: string | null;
+  log_channel_id?: string | null;
+  auto_mod_rules?: string;
+  severity_punishments?: string;
 }
 
 // ─── Mention Parse Result ─────────────────────────────────────────────────────

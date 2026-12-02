@@ -2,13 +2,25 @@ import { Groq } from 'groq-sdk';
 import { z } from 'zod';
 import { config } from '../config/env.js';
 import type { AiDecision } from '../types/index.js';
+import type { ConversationMessage } from './memory.js';
 
 export const groq = new Groq({ apiKey: config.groqApiKey });
 
 export const aiDecisionSchema = z.object({
-  action: z.enum(['warn', 'mute', 'kick', 'ban', 'none', 'respond']),
+  action: z.enum([
+    'warn',
+    'mute',
+    'timeout',
+    'kick',
+    'ban',
+    'demote',
+    'quarantine',
+    'none',
+    'respond',
+  ]),
   severity: z.enum(['low', 'medium', 'high', 'critical']),
   reason: z.string().trim().min(1),
+  response: z.string().trim().min(1),
 });
 
 function stripHiddenThinking(text: string): string {
@@ -19,11 +31,16 @@ function stripHiddenThinking(text: string): string {
 }
 
 // ─── AI moderation call (non-streaming, for decisions) ───────────────────────
-export async function classifyMessage(systemPrompt: string, userPrompt: string): Promise<AiDecision> {
+export async function classifyMessage(
+  systemPrompt: string,
+  userPrompt: string,
+  history: ConversationMessage[] = [],
+): Promise<AiDecision> {
   const response = await groq.chat.completions.create({
     model: config.groqModel,
     messages: [
       { role: 'system', content: systemPrompt },
+      ...history,
       { role: 'user', content: userPrompt },
     ],
     temperature: config.aiTemperature,
@@ -67,6 +84,7 @@ export async function streamChat(
     top_p: config.aiTopP,
     max_completion_tokens: config.aiMaxCompletionTokens,
     reasoning_effort: config.aiReasoningEffort,
+    reasoning_format: 'hidden',
     stream: true,
   });
 

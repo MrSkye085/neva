@@ -1,3 +1,5 @@
+index.log
+/memory/
 *.js
 *.d.ts
 *.js.map

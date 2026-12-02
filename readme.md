@@ -46,9 +46,13 @@ The AI will analyze the situation and automatically take the appropriate moderat
 
 The bot will explain the reason using its moderation logs.
 
+You can also reply to one of Neva's messages to continue the conversation. Recent conversation history is saved per server and user in the local `memory/` folder; this folder is excluded from Git.
+
+Administrators can configure server moderation with `/setup configure`, `/setup automod`, and `/setup punishments`. The setup forms configure moderator roles, member and quarantine roles, an action log channel, auto-moderation rules, and a punishment for each severity level. Moderator roles and server administrators are the only users allowed to request manual moderation actions.
+
 ## How It Works
 
-1. The bot listens for messages where it is mentioned (`@Neva ...`)
+1. The bot listens for mentions and replies to its messages
 2. The message content is sent to Groq's AI for analysis
 3. The AI decides on a moderation action based on context and severity
 4. The action is executed automatically via the Discord API
