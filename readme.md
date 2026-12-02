@@ -1,4 +1,4 @@
-# Neva — AI Discord Moderation Bot
+# Neva — AI Discord Text and Voice Moderation Bot
 
 ## Setup
 
