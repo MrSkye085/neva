@@ -6,7 +6,10 @@ import {
 } from "discord.js";
 import type { EventManager } from "../types/index.js";
 import { parseMention, sendSafe } from "../utils/index.js";
-import { classifyMessage } from "../utils/grop.js";
+import {
+  classifyMessage,
+  generateQuickResponse,
+} from "../utils/grop.js";
 import { detectAutoModViolation } from "../utils/automod.js";
 import {
   getAutoModRules,
@@ -246,9 +249,14 @@ If no violation is described, set ACTION to "respond".` + warningContext;
     const textChannel = manager.resolveTextChannel(message.channel) ?? null;
 
     if (decision.action === "none" || decision.action === "respond") {
-      await message.reply(decision.response);
+      const response = await generateQuickResponse(
+        "You are Neva, a helpful and concise Discord assistant. Answer the user's message directly. Do not include hidden reasoning or moderation classifications.",
+        userPrompt,
+        history,
+      );
+      await message.reply(response);
       try {
-        saveConversationTurn(guild.id, userId, content, decision.response);
+        saveConversationTurn(guild.id, userId, content, response);
       } catch (err) {
         console.error(
           "[Neva] Failed to save conversation memory:",

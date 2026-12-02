@@ -19,10 +19,18 @@ if (!GROQ_API_KEY) {
 export const config = {
   discordToken: DISCORD_TOKEN,
   groqApiKey: GROQ_API_KEY,
-  groqModel: process.env.GROQ_MODEL || 'llama-3.3-70b-specdec',
+  groqModerationModel:
+    process.env.GROQ_MODERATION_MODEL ||
+    'openai/gpt-oss-120b',
+  groqFastModel: process.env.GROQ_FAST_MODEL || 'openai/gpt-oss-20b',
+  groqTranscriptionModel:
+    process.env.GROQ_TRANSCRIPTION_MODEL || 'whisper-large-v3-turbo',
+  groqTtsModel:
+    process.env.GROQ_TTS_MODEL || 'canopylabs/orpheus-v1-english',
+  groqTtsVoice: process.env.GROQ_TTS_VOICE || 'troy',
   muteDurationMinutes: 10,
   aiTemperature: 0.3,
   aiTopP: 1,
   aiMaxCompletionTokens: 2048,
-  aiReasoningEffort: 'none' as const,
+  aiReasoningEffort: 'low' as const,
 };

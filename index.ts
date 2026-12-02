@@ -39,11 +39,11 @@ const client = new Client({
   partials: [Partials.Message, Partials.Channel],
 
   presence: {
-    status: "dnd",
+    status: "idle",
     activities: [
       {
-        name: "Gooning",
-        type: ActivityType.Custom,
+        name: "Busying in Voice Chat",
+        type: ActivityType.Playing,
       },
     ],
   },

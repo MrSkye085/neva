@@ -1,10 +1,20 @@
-import { EndBehaviorType, type VoiceConnection } from '@discordjs/voice';
+import {
+  AudioPlayerStatus,
+  EndBehaviorType,
+  StreamType,
+  createAudioPlayer,
+  createAudioResource,
+  entersState,
+  type AudioPlayer,
+  type VoiceConnection,
+} from '@discordjs/voice';
 import prism from 'prism-media';
-import { createWriteStream, writeFileSync, unlinkSync, createReadStream } from 'node:fs';
+import { Readable } from 'node:stream';
+import { writeFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
-import { groq } from './grop.js';
+import { generateSpeech, transcribeAudio } from './grop.js';
 import { getServerConfig } from '../database/database.js';
 import { sendSafe } from './index.js';
 import { classifyMessage } from './grop.js';
@@ -22,9 +32,94 @@ const globalBanned = (process.env.BAD_WORDS || '')
 
 interface ListenerState {
   activeUsers: Set<string>;
+  player: AudioPlayer;
+  speakingNotice: boolean;
+  active: boolean;
 }
 
 const listeners = new Map<string, ListenerState>();
+
+function wavToDiscordPcm(wav: Buffer): Buffer {
+  if (wav.toString('ascii', 0, 4) !== 'RIFF' || wav.toString('ascii', 8, 12) !== 'WAVE') {
+    throw new Error('The TTS model returned an invalid WAV file.');
+  }
+
+  let channels = 0;
+  let sampleRate = 0;
+  let bitsPerSample = 0;
+  let audioFormat = 0;
+  let pcm: Buffer | undefined;
+
+  for (let offset = 12; offset + 8 <= wav.length;) {
+    const chunkSize = wav.readUInt32LE(offset + 4);
+    const chunkStart = offset + 8;
+    const chunkEnd = chunkStart + chunkSize;
+    if (chunkEnd > wav.length) {
+      throw new Error('The TTS WAV file contains an incomplete chunk.');
+    }
+
+    const chunkId = wav.toString('ascii', offset, offset + 4);
+    if (chunkId === 'fmt ' && chunkSize >= 16) {
+      audioFormat = wav.readUInt16LE(chunkStart);
+      channels = wav.readUInt16LE(chunkStart + 2);
+      sampleRate = wav.readUInt32LE(chunkStart + 4);
+      bitsPerSample = wav.readUInt16LE(chunkStart + 14);
+    } else if (chunkId === 'data') {
+      pcm = wav.subarray(chunkStart, chunkEnd);
+    }
+
+    offset = chunkEnd + (chunkSize % 2);
+  }
+
+  if (
+    audioFormat !== 1 ||
+    (channels !== 1 && channels !== 2) ||
+    sampleRate !== 48000 ||
+    bitsPerSample !== 16 ||
+    (pcm && pcm.length % 2 !== 0) ||
+    !pcm
+  ) {
+    throw new Error('The TTS WAV format is unsupported for Discord voice playback.');
+  }
+
+  if (channels === 2) return pcm;
+
+  const stereo = Buffer.allocUnsafe(pcm.length * 2);
+  for (let offset = 0; offset < pcm.length; offset += 2) {
+    const sample = pcm.readInt16LE(offset);
+    stereo.writeInt16LE(sample, offset * 2);
+    stereo.writeInt16LE(sample, offset * 2 + 2);
+  }
+  return stereo;
+}
+
+async function playNotice(state: ListenerState, text: string): Promise<void> {
+  if (!state.active) return;
+  const audio = await generateSpeech(text);
+  if (!state.active) return;
+  const pcm = wavToDiscordPcm(audio);
+  state.player.play(
+    createAudioResource(Readable.from([pcm]), { inputType: StreamType.Raw }),
+  );
+  await entersState(state.player, AudioPlayerStatus.Idle, 60_000);
+}
+
+function queueModerationNotice(guildId: string): void {
+  const state = listeners.get(guildId);
+  if (!state || !state.active || state.speakingNotice) return;
+
+  state.speakingNotice = true;
+  void playNotice(
+    state,
+    'A moderation action was taken for a voice chat rule violation.',
+  )
+    .catch((err) => {
+      console.error('[Neva] Voice moderation notice failed:', (err as Error).message);
+    })
+    .finally(() => {
+      state.speakingNotice = false;
+    });
+}
 
 function writeWav(pcm: Buffer): string {
   const path = join(tmpdir(), `neva-voice-${randomUUID()}.wav`);
@@ -54,12 +149,7 @@ function writeWav(pcm: Buffer): string {
 async function transcribe(pcm: Buffer): Promise<string> {
   const wavPath = writeWav(pcm);
   try {
-    const transcription = await groq.audio.transcriptions.create({
-      file: createReadStream(wavPath),
-      model: 'whisper-large-v3-turbo',
-      response_format: 'json',
-    });
-    return (transcription?.text ?? '').trim();
+    return await transcribeAudio(wavPath);
   } finally {
     try {
       unlinkSync(wavPath);
@@ -102,6 +192,7 @@ async function moderateTranscript(
       );
       await sendSafe(textChannel, `🎙️ ${result}`);
       await sendModerationLog(guild, cfg, `Voice auto-mod: ${result}`, textChannel?.id);
+      queueModerationNotice(guild.id);
     } catch (err) {
       console.error('[Neva] Voice auto-mod punishment failed:', (err as Error).message);
       await sendSafe(textChannel, `❌ Voice auto-moderation punishment failed: ${(err as Error).message}`);
@@ -130,6 +221,7 @@ async function moderateTranscript(
       );
       await sendSafe(textChannel, `🎙️ ${result}`);
       await sendModerationLog(guild, cfg, `Voice auto-mod: ${result}`, textChannel?.id);
+      queueModerationNotice(guild.id);
     }
   } catch (err) {
     console.error('[Neva] Voice classification failed:', (err as Error).message);
@@ -142,7 +234,14 @@ export function startVoiceModeration(
   textChannel: TextChannel | null,
   botUserId: string,
 ): void {
-  const state: ListenerState = { activeUsers: new Set() };
+  const player = createAudioPlayer();
+  connection.subscribe(player);
+  const state: ListenerState = {
+    activeUsers: new Set(),
+    player,
+    speakingNotice: false,
+    active: true,
+  };
   listeners.set(guild.id, state);
 
   connection.receiver.speaking.on('start', (userId: string) => {
@@ -177,7 +276,6 @@ export function startVoiceModeration(
       if (pcm.length < 48000 * 2 * 2) return;
 
       const member = guild.members.cache.get(userId);
-      const username = member?.user?.username ?? userId;
 
       let text = '';
       try {
@@ -189,7 +287,6 @@ export function startVoiceModeration(
 
       if (!text) return;
 
-      await sendSafe(textChannel, `🎤 **${username}**: ${text}`);
       await moderateTranscript(guild, member, text, textChannel);
     });
 
@@ -201,5 +298,10 @@ export function startVoiceModeration(
 }
 
 export function stopVoiceModeration(guildId: string): void {
+  const state = listeners.get(guildId);
+  if (state) {
+    state.active = false;
+    state.player.stop(true);
+  }
   listeners.delete(guildId);
 }
